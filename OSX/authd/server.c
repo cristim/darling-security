@@ -15,7 +15,9 @@
 #include "engine.h"
 #include "connection.h"
 #include "AuthorizationTags.h"
+#ifndef DARLING
 #include "PreloginUserDb.h"
+#endif
 
 #include <bsm/libbsm.h>
 #include <Security/Authorization.h>
@@ -33,6 +35,14 @@
 #include <security_utilities/simulatecrash_assert.h>
 
 AUTHD_DEFINE_LOG
+
+#ifdef DARLING
+// PreloginUserDb.m (FileVault pre-login user database) needs APFS, DiskManagement and libaks_filevault, which Darling does not have.
+// It is left out of the build and the three requests that use it report errSecUnimplemented.
+static OSStatus preloginudb_copy_userdb(const char *uuid __unused, UInt32 flags __unused, CFArrayRef *output __unused) { return errSecUnimplemented; }
+static OSStatus prelogin_copy_pref_value(const char *uuid __unused, const char *user __unused, const char *domain __unused, const char *item __unused, CFTypeRef *output __unused) { return errSecUnimplemented; }
+static OSStatus prelogin_smartcardonly_override(const char *uuid __unused, unsigned char operation __unused, Boolean *status __unused) { return errSecUnimplemented; }
+#endif
 
 #define MAX_PROCESS_RIGHTS   100
 

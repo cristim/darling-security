@@ -454,6 +454,7 @@ _extract_password_from_la(engine_t engine)
 		return retval;
 	}
 
+#ifndef DARLING
 	// try to retrieve secret
 	CFDataRef passdata = LACopyCredential(engine->la_context, kLACredentialTypeExtractablePasscode, NULL);
 	if (passdata) {
@@ -467,6 +468,7 @@ _extract_password_from_la(engine_t engine)
 		}
 		CFRelease(passdata);
 	}
+#endif // !DARLING (no LocalAuthentication; engine->la_context is always NULL)
 	return retval;
 }
 
@@ -486,6 +488,7 @@ _evaluate_mechanisms(engine_t engine, CFArrayRef mechanisms)
 
     CFIndex count = CFArrayGetCount(mechanisms);
 	bool sheet_evaluation = false;
+#ifndef DARLING
 	if (engine->la_context) {
 		int tmp = kLAOptionNotInteractive;
 		CFNumberRef key = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &tmp);
@@ -501,6 +504,7 @@ _evaluate_mechanisms(engine_t engine, CFArrayRef mechanisms)
 		CFReleaseSafe(key);
 		CFReleaseSafe(value);
 	}
+#endif // !DARLING
 
 	for (CFIndex i = 0; i < count; i++) {
         mechanism_t mech = (mechanism_t)CFArrayGetValueAtIndex(mechanisms, i);
@@ -510,6 +514,7 @@ _evaluate_mechanisms(engine_t engine, CFArrayRef mechanisms)
             result = _evaluate_builtin_mechanism(engine, mech);
         } else {
 			bool shoud_run_agent = true;     // evaluate comes from sheet -> we may not want to run standard SecurityAgent or authhost
+#ifndef DARLING
 			if (engine->la_context) {
 				// sheet variant in progress
 				if (strcmp(mechanism_get_string(mech), "builtin:authenticate") == 0) {
@@ -547,6 +552,7 @@ _evaluate_mechanisms(engine_t engine, CFArrayRef mechanisms)
 					}
 				}
 			}
+#endif // !DARLING (the sheet path needs LocalAuthentication/CryptoTokenKit; la_result and TKGetSmartcardSetting do not exist here)
 
 			if (shoud_run_agent) {
 				agent_t agent = _get_agent(engine, mech, true, i == 0);
@@ -1730,7 +1736,9 @@ CFTypeRef engine_copy_context(engine_t engine, auth_items_t source)
 		CFDataRef externalized = CFDataCreate(kCFAllocatorDefault, data, dataLen);
 		if (externalized) {
 			os_log_debug(AUTHD_LOG, "engine %lld: going to get LA context for UID %d", engine->engine_index, client_uid);
+#ifndef DARLING
 			retval = LACreateNewContextWithACMContextInSession(client_uid, externalized, NULL);
+#endif // !DARLING (no LocalAuthentication: no sheet context, la_context stays NULL and the regular agent path runs)
 			CFRelease(externalized);
 		}
 	}

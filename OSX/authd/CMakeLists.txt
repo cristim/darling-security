@@ -21,6 +21,8 @@ add_darling_executable(authd
 )
 target_compile_options(authd PRIVATE
 	-fobjc-arc
+	# the Xcode project builds authd with this prefix header
+	-include ${CMAKE_CURRENT_SOURCE_DIR}/security.auth-Prefix.pch
 )
 
 target_link_libraries(authd
@@ -30,13 +32,20 @@ target_link_libraries(authd
 	Security
 	CoreFoundation
 	IOKit
-	#coreauthd_client # missing
-	#ctkloginhelper # missing
+	# coreauthd_client and ctkloginhelper are not linked: the LocalAuthentication
+	# sheet paths that need them are compiled out under DARLING in engine.c.
+	# PreloginUserDb.m is not built (needs APFS, DiskManagement, libaks_filevault);
+	# server.c carries DARLING stand-ins for its three entry points.
 
 	# implied dependencies
 	system
 )
 
-install(TARGETS authd DESTINATION libexec/darling/System/Library/Frameworks/Security.framework/Versions/A/XPCServices)
+# xpc_main() requires an XPC service bundle with an Info.plist, so authd is
+# installed as authd.xpc and started from the com.apple.authd launchd plist.
+set(AUTHD_XPC_DIR libexec/darling/System/Library/Frameworks/Security.framework/Versions/A/XPCServices/authd.xpc/Contents)
+install(TARGETS authd DESTINATION ${AUTHD_XPC_DIR}/MacOS)
+install(FILES darling/Info.plist DESTINATION ${AUTHD_XPC_DIR})
+install(FILES darling/com.apple.authd.plist DESTINATION libexec/darling/System/Library/LaunchAgents)
 install(FILES authorization.plist DESTINATION libexec/darling/System/Library/Security)
 install(FILES com.apple.authd DESTINATION libexec/darling/private/etc/asl)
