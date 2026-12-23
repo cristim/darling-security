@@ -191,8 +191,8 @@ static CFDataRef SecKeyCopyDigestForMessage(SecKeyOperationContext *context, CFD
 }
 
 static CFTypeRef SecKeyCopyECDSASignatureForDigest(SecKeyOperationContext *context, CFDataRef digest, CFDataRef in2,
-                                                   SecKeyAlgorithm algorithm, const struct ccdigest_info *di, CFErrorRef *error) {
-    CFArrayAppendValue(context->algorithm, kSecKeyAlgorithmECDSASignatureDigestX962);
+                                                   SecKeyAlgorithm algorithm, SecKeyAlgorithm baseAlgorithm, const struct ccdigest_info *di, CFErrorRef *error) {
+    CFArrayAppendValue(context->algorithm, baseAlgorithm);
     if (context->mode == kSecKeyOperationModeCheckIfSupported) {
         return SecKeyRunAlgorithmAndCopyResult(context, NULL, NULL, error);
     }
@@ -212,15 +212,15 @@ static CFTypeRef SecKeyAlgorithmAdaptorCopyResult_SignVerify_RSASignatureMessage
     return SecKeyCopyDigestForMessage(context, in1, in2, di, error); \
 }
 
-#define DIGEST_ECDSA_ADAPTORS(name, di) \
-static CFTypeRef SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureMessage ## name( \
+#define DIGEST_ECDSA_ADAPTORS(format, name, di) \
+static CFTypeRef SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureMessage ## format ## name( \
         SecKeyOperationContext *context, CFTypeRef in1, CFTypeRef in2, CFErrorRef *error) { \
-    CFArrayAppendValue(context->algorithm, kSecKeyAlgorithmECDSASignatureDigest ## name); \
+    CFArrayAppendValue(context->algorithm, kSecKeyAlgorithmECDSASignatureDigest ## format ## name); \
     return SecKeyCopyDigestForMessage(context, in1, in2, di, error); \
 } \
-static CFTypeRef SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureDigest ## name( \
+static CFTypeRef SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureDigest ## format ## name( \
         SecKeyOperationContext *context, CFTypeRef in1, CFTypeRef in2, CFErrorRef *error) { \
-    return SecKeyCopyECDSASignatureForDigest(context, in1, in2, kSecKeyAlgorithmECDSASignatureDigest ## name, di, error); \
+    return SecKeyCopyECDSASignatureForDigest(context, in1, in2, kSecKeyAlgorithmECDSASignatureDigest ## format ## name, kSecKeyAlgorithmECDSASignatureDigest ## format, di, error); \
 }
 
 DIGEST_RSA_ADAPTORS(PKCS1v15SHA1, ccsha1_di())
@@ -234,11 +234,16 @@ DIGEST_RSA_ADAPTORS(PSSSHA224, ccsha224_di())
 DIGEST_RSA_ADAPTORS(PSSSHA256, ccsha256_di())
 DIGEST_RSA_ADAPTORS(PSSSHA384, ccsha384_di())
 DIGEST_RSA_ADAPTORS(PSSSHA512, ccsha512_di())
-DIGEST_ECDSA_ADAPTORS(X962SHA1, ccsha1_di())
-DIGEST_ECDSA_ADAPTORS(X962SHA224, ccsha224_di())
-DIGEST_ECDSA_ADAPTORS(X962SHA256, ccsha256_di())
-DIGEST_ECDSA_ADAPTORS(X962SHA384, ccsha384_di())
-DIGEST_ECDSA_ADAPTORS(X962SHA512, ccsha512_di())
+DIGEST_ECDSA_ADAPTORS(X962, SHA1, ccsha1_di())
+DIGEST_ECDSA_ADAPTORS(X962, SHA224, ccsha224_di())
+DIGEST_ECDSA_ADAPTORS(X962, SHA256, ccsha256_di())
+DIGEST_ECDSA_ADAPTORS(X962, SHA384, ccsha384_di())
+DIGEST_ECDSA_ADAPTORS(X962, SHA512, ccsha512_di())
+DIGEST_ECDSA_ADAPTORS(RFC4754, SHA1, ccsha1_di())
+DIGEST_ECDSA_ADAPTORS(RFC4754, SHA224, ccsha224_di())
+DIGEST_ECDSA_ADAPTORS(RFC4754, SHA256, ccsha256_di())
+DIGEST_ECDSA_ADAPTORS(RFC4754, SHA384, ccsha384_di())
+DIGEST_ECDSA_ADAPTORS(RFC4754, SHA512, ccsha512_di())
 
 #undef DIGEST_RSA_ADAPTORS
 #undef DIGEST_ECDSA_ADAPTORS
@@ -290,9 +295,9 @@ static CFDataRef SecKeyCopyConvertedECDSASignature(SecKeyOperationContext *conte
 }
 
 static CFTypeRef SecKeyAlgorithmAdaptorCopyResult_Sign_ECDSASignatureConvert(SecKeyOperationContext *context,
-                                                                             SecKeyECSignatureType signatureType, SecKeyAlgorithm algorithm,
+                                                                             SecKeyECSignatureType signatureType,
                                                                              CFTypeRef digest, CFTypeRef in2, CFErrorRef *error) {
-    CFArrayAppendValue(context->algorithm, algorithm);
+    CFArrayAppendValue(context->algorithm, signatureType == kSecKeyECSignatureTypeRFC4754 ? kSecKeyAlgorithmECDSASignatureDigestX962 : kSecKeyAlgorithmECDSASignatureRFC4754);
     if (context->mode == kSecKeyOperationModeCheckIfSupported) {
         return SecKeyRunAlgorithmAndCopyResult(context, NULL, NULL, error);
     }
@@ -308,10 +313,10 @@ static CFTypeRef SecKeyAlgorithmAdaptorCopyResult_Sign_ECDSASignatureConvert(Sec
 }
 
 static CFTypeRef SecKeyAlgorithmAdaptorCopyResult_Verify_ECDSASignatureConvert(SecKeyOperationContext *context,
-                                                                               SecKeyECSignatureType signatureType, SecKeyAlgorithm algorithm,
+                                                                               SecKeyECSignatureType signatureType,
                                                                                CFTypeRef digest, CFTypeRef signature, CFErrorRef *error) {
     SecKeyECSignatureType targetSignatureType = (signatureType == kSecKeyECSignatureTypeRFC4754) ? kSecKeyECSignatureTypeX962 : kSecKeyECSignatureTypeRFC4754;
-    CFArrayAppendValue(context->algorithm, algorithm);
+    CFArrayAppendValue(context->algorithm, targetSignatureType == kSecKeyECSignatureTypeRFC4754 ? kSecKeyAlgorithmECDSASignatureRFC4754 : kSecKeyAlgorithmECDSASignatureDigestX962);
     if (context->mode == kSecKeyOperationModeCheckIfSupported) {
         return SecKeyRunAlgorithmAndCopyResult(context, NULL, NULL, error);
     }
@@ -327,44 +332,28 @@ static CFTypeRef SecKeyAlgorithmAdaptorCopyResult_Verify_ECDSASignatureConvert(S
 
 static CFTypeRef SecKeyAlgorithmAdaptorCopyResult_Sign_ECDSASignatureRFC4754(SecKeyOperationContext *context,
                                                                              CFTypeRef digest, CFTypeRef signature, CFErrorRef *error) {
-    return SecKeyAlgorithmAdaptorCopyResult_Sign_ECDSASignatureConvert(context, kSecKeyECSignatureTypeRFC4754, kSecKeyAlgorithmECDSASignatureDigestX962, digest, signature, error);
+    return SecKeyAlgorithmAdaptorCopyResult_Sign_ECDSASignatureConvert(context, kSecKeyECSignatureTypeRFC4754, digest, signature, error);
 }
 static CFTypeRef SecKeyAlgorithmAdaptorCopyResult_Sign_ECDSASignatureDigestX962(SecKeyOperationContext *context,
                                                                                 CFTypeRef digest, CFTypeRef signature, CFErrorRef *error) {
-    return SecKeyAlgorithmAdaptorCopyResult_Sign_ECDSASignatureConvert(context, kSecKeyECSignatureTypeX962, kSecKeyAlgorithmECDSASignatureRFC4754, digest, signature, error);
+    return SecKeyAlgorithmAdaptorCopyResult_Sign_ECDSASignatureConvert(context, kSecKeyECSignatureTypeX962, digest, signature, error);
 }
 
 static CFTypeRef SecKeyAlgorithmAdaptorCopyResult_Verify_ECDSASignatureRFC4754(SecKeyOperationContext *context,
                                                                                CFTypeRef digest, CFTypeRef signature, CFErrorRef *error) {
-    return SecKeyAlgorithmAdaptorCopyResult_Verify_ECDSASignatureConvert(context, kSecKeyECSignatureTypeRFC4754, kSecKeyAlgorithmECDSASignatureDigestX962, digest, signature, error);
+    return SecKeyAlgorithmAdaptorCopyResult_Verify_ECDSASignatureConvert(context, kSecKeyECSignatureTypeRFC4754, digest, signature, error);
 }
 static CFTypeRef SecKeyAlgorithmAdaptorCopyResult_Verify_ECDSASignatureDigestX962(SecKeyOperationContext *context,
                                                                                   CFTypeRef digest, CFTypeRef signature, CFErrorRef *error) {
-    return SecKeyAlgorithmAdaptorCopyResult_Verify_ECDSASignatureConvert(context, kSecKeyECSignatureTypeX962, kSecKeyAlgorithmECDSASignatureRFC4754, digest, signature, error);
+    return SecKeyAlgorithmAdaptorCopyResult_Verify_ECDSASignatureConvert(context, kSecKeyECSignatureTypeX962, digest, signature, error);
 }
 
-#define DIGEST_RFC4754_ADAPTORS(name, di) \
-static CFTypeRef SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureMessageRFC4754 ## name( \
-        SecKeyOperationContext *context, CFTypeRef in1, CFTypeRef in2, CFErrorRef *error) { \
-    CFArrayAppendValue(context->algorithm, kSecKeyAlgorithmECDSASignatureDigestRFC4754 ## name); \
-    return SecKeyCopyDigestForMessage(context, in1, in2, di, error); \
-} \
-static CFTypeRef SecKeyAlgorithmAdaptorCopyResult_Sign_ECDSASignatureDigestRFC4754 ## name( \
-        SecKeyOperationContext *context, CFTypeRef in1, CFTypeRef in2, CFErrorRef *error) { \
-    return SecKeyAlgorithmAdaptorCopyResult_Sign_ECDSASignatureConvert(context, kSecKeyECSignatureTypeRFC4754, kSecKeyAlgorithmECDSASignatureDigestX962 ## name, in1, in2, error); \
-} \
-static CFTypeRef SecKeyAlgorithmAdaptorCopyResult_Verify_ECDSASignatureDigestRFC4754 ## name( \
-        SecKeyOperationContext *context, CFTypeRef in1, CFTypeRef in2, CFErrorRef *error) { \
-    return SecKeyAlgorithmAdaptorCopyResult_Verify_ECDSASignatureConvert(context, kSecKeyECSignatureTypeRFC4754, kSecKeyAlgorithmECDSASignatureDigestX962 ## name, in1, in2, error); \
+// Keychain keys handle the older name themselves, so do not go to X962 directly.
+static CFTypeRef SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureDigestRFC4754(SecKeyOperationContext *context,
+                                                                                         CFTypeRef in1, CFTypeRef in2, CFErrorRef *error) {
+    CFArrayAppendValue(context->algorithm, kSecKeyAlgorithmECDSASignatureRFC4754);
+    return SecKeyRunAlgorithmAndCopyResult(context, in1, in2, error);
 }
-
-DIGEST_RFC4754_ADAPTORS(SHA1, ccsha1_di())
-DIGEST_RFC4754_ADAPTORS(SHA224, ccsha224_di())
-DIGEST_RFC4754_ADAPTORS(SHA256, ccsha256_di())
-DIGEST_RFC4754_ADAPTORS(SHA384, ccsha384_di())
-DIGEST_RFC4754_ADAPTORS(SHA512, ccsha512_di())
-
-#undef DIGEST_RFC4754_ADAPTORS
 
 static CFDataRef SecKeyRSACopyBigEndianToCCUnit(CFDataRef bigEndian, size_t size) {
     CFMutableDataRef result = NULL;
@@ -1321,13 +1310,13 @@ SecKeyAlgorithmAdaptor SecKeyGetAlgorithmAdaptor(SecKeyOperationType operation, 
             SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureMessageRFC4754SHA384,
             SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureMessageRFC4754SHA512,
 
-            SecKeyAlgorithmAdaptorCopyResult_Sign_ECDSASignatureDigestRFC4754SHA1,
-            SecKeyAlgorithmAdaptorCopyResult_Sign_ECDSASignatureDigestRFC4754SHA224,
-            SecKeyAlgorithmAdaptorCopyResult_Sign_ECDSASignatureDigestRFC4754SHA256,
-            SecKeyAlgorithmAdaptorCopyResult_Sign_ECDSASignatureDigestRFC4754SHA384,
-            SecKeyAlgorithmAdaptorCopyResult_Sign_ECDSASignatureDigestRFC4754SHA512,
+            SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureDigestRFC4754SHA1,
+            SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureDigestRFC4754SHA224,
+            SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureDigestRFC4754SHA256,
+            SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureDigestRFC4754SHA384,
+            SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureDigestRFC4754SHA512,
 
-            SecKeyAlgorithmAdaptorCopyResult_Sign_ECDSASignatureRFC4754,
+            SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureDigestRFC4754,
             SecKeyAlgorithmAdaptorCopyResult_Sign_ECDSASignatureRFC4754,
             SecKeyAlgorithmAdaptorCopyResult_Sign_ECDSASignatureDigestX962,
         };
@@ -1441,13 +1430,13 @@ SecKeyAlgorithmAdaptor SecKeyGetAlgorithmAdaptor(SecKeyOperationType operation, 
             SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureMessageRFC4754SHA384,
             SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureMessageRFC4754SHA512,
 
-            SecKeyAlgorithmAdaptorCopyResult_Verify_ECDSASignatureDigestRFC4754SHA1,
-            SecKeyAlgorithmAdaptorCopyResult_Verify_ECDSASignatureDigestRFC4754SHA224,
-            SecKeyAlgorithmAdaptorCopyResult_Verify_ECDSASignatureDigestRFC4754SHA256,
-            SecKeyAlgorithmAdaptorCopyResult_Verify_ECDSASignatureDigestRFC4754SHA384,
-            SecKeyAlgorithmAdaptorCopyResult_Verify_ECDSASignatureDigestRFC4754SHA512,
+            SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureDigestRFC4754SHA1,
+            SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureDigestRFC4754SHA224,
+            SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureDigestRFC4754SHA256,
+            SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureDigestRFC4754SHA384,
+            SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureDigestRFC4754SHA512,
 
-            SecKeyAlgorithmAdaptorCopyResult_Verify_ECDSASignatureRFC4754,
+            SecKeyAlgorithmAdaptorCopyResult_SignVerify_ECDSASignatureDigestRFC4754,
             SecKeyAlgorithmAdaptorCopyResult_Verify_ECDSASignatureRFC4754,
             SecKeyAlgorithmAdaptorCopyResult_Verify_ECDSASignatureDigestX962,
         };
