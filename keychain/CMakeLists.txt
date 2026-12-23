@@ -3,6 +3,8 @@ project(libsecurityd_ios)
 # The optional Secret Service backend reaches the host through Darling's libdbus wrapper.
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(PC_DBUS REQUIRED dbus-1)
+# Some distributions list it, and it would put the host's libc headers behind the SDK's.
+list(REMOVE_ITEM PC_DBUS_INCLUDE_DIRS /usr/include)
 
 include_directories(
 	ckks
