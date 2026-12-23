@@ -26,6 +26,7 @@
  * Framework.
  */
 
+#include "SecBridge.h"
 #include "trust/trustd/macOS/SecTrustOSXEntryPoints.h"
 
 #include <CoreFoundation/CoreFoundation.h>
@@ -43,6 +44,11 @@ void SecTrustLegacySourcesListenForKeychainEvents(void) {
     notify_register_dispatch(kSecServerCertificateTrustNotification, &out_token,
                              dispatch_get_main_queue(),
                              ^(int token __unused) {
+        // The search list may be up to 30 seconds old: read it again, or the lookups below miss a new keychain
+        {
+            StLock<Mutex> _(*globals().storageManager.getStorageManagerMutex());
+            globals().storageManager.forceUserSearchListReread();
+        }
         // Purge keychain parent cache
         SecItemParentCachePurge();
         // Purge tust settings cert cache
