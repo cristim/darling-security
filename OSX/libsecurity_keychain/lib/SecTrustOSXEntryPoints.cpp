@@ -37,12 +37,19 @@
 #include <Security/SecTrustSettingsPriv.h>
 #include <Security/SecItemInternal.h>
 
+#include "Globals.h"
+
 void SecTrustLegacySourcesListenForKeychainEvents(void) {
     /* Register for CertificateTrustNotification */
     int out_token = 0;
     notify_register_dispatch(kSecServerCertificateTrustNotification, &out_token,
                              dispatch_get_main_queue(),
                              ^(int token __unused) {
+        // The search list may be up to 30 seconds old: read it again, or the lookups below miss a new keychain
+        {
+            StLock<Mutex> _(*KeychainCore::globals().storageManager.getStorageManagerMutex());
+            KeychainCore::globals().storageManager.forceUserSearchListReread();
+        }
         // Purge keychain parent cache
         SecItemParentCachePurge();
         // Purge tust settings cert cache
